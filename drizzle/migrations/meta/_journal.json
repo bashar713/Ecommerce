@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796496899737,
+      "tag": "0000_create_rasha_perfume_store_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796496937102,
+      "tag": "0001_seed_rasha_ils_catalog",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796496971975,
+      "tag": "0002_add_product_images_storage_policies",
+      "breakpoints": true
+    }
+  ]
+}
