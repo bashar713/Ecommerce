@@ -11,25 +11,37 @@ function sanitizePhone(raw: string): string {
   return `+${digits}`;
 }
 
-function assertPin(pin: string): string {
-  const trimmed = pin.trim();
-  if (!/^\d{4}$/.test(trimmed)) {
-    throw new Error("Please enter a 4-digit numeric PIN.");
+function assertPassword(password: string): string {
+  const trimmed = password.trim();
+  if (trimmed.length < 6) {
+    throw new Error("Please use a password of at least 6 characters.");
   }
   return trimmed;
 }
 
-function phoneCredentials(normalizedPhone: string, pin: string) {
+function phoneCredentials(normalizedPhone: string, password: string) {
   const digits = normalizedPhone.replace(/\D/g, "");
   return {
     email: `phone_${digits}@phone.rasha.local`,
-    password: `RashaPin#2026:${digits}:${pin}`,
+    password,
   };
 }
 
+function publicSupabaseEnv() {
+  const url = process.env["SUPABASE_URL"];
+  const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
+  if (!url || !key) {
+    const missing = [
+      ...(!url ? ["SUPABASE_URL"] : []),
+      ...(!key ? ["SUPABASE_PUBLISHABLE_KEY"] : []),
+    ];
+    throw new Error(`Missing Supabase environment variable(s): ${missing.join(", ")}.`);
+  }
+  return { url, key };
+}
+
 function createServerAuthClient() {
-  const url = process.env["SUPABASE_URL"]!;
-  const key = process.env["SUPABASE_PUBLISHABLE_KEY"]!;
+  const { url, key } = publicSupabaseEnv();
   return createClient<Database>(url, key, {
     auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
     global: {
@@ -50,28 +62,25 @@ function createServerAuthClient() {
   });
 }
 
-export const checkPhoneExists = createServerFn({ method: "POST" })
-  .inputValidator((input: { phone: string }) => input)
-  .handler(async ({ data }) => {
-    const phone = sanitizePhone(data.phone);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: profile, error } = await supabaseAdmin
-      .from("profiles")
-      .select("id")
-      .eq("phone", phone)
-      .maybeSingle();
-
-    if (error) throw new Error(error.message);
-    return { exists: Boolean(profile), phone };
-  });
+async function assertPhoneSignupCanSignIn() {
+  const { url, key } = publicSupabaseEnv();
+  const res = await fetch(`${url}/auth/v1/settings`, { headers: { apikey: key } });
+  if (!res.ok) return;
+  const settings = (await res.json()) as { mailer_autoconfirm?: boolean };
+  if (settings.mailer_autoconfirm === false) {
+    throw new Error(
+      "Phone sign-up is blocked because Supabase still requires email confirmation. In the dashboard open Authentication, then Providers, then Email, and turn off Confirm email. Then create the account again.",
+    );
+  }
+}
 
 export const registerPhoneCustomer = createServerFn({ method: "POST" })
   .inputValidator(
-    (input: { phone: string; pin: string; fullName: string; defaultAddress?: string }) => input,
+    (input: { phone: string; password: string; fullName: string; defaultAddress?: string }) => input,
   )
   .handler(async ({ data }) => {
     const phone = sanitizePhone(data.phone);
-    const pin = assertPin(data.pin);
+    const password = assertPassword(data.password);
     const fullName = data.fullName.trim();
     const defaultAddress = (data.defaultAddress ?? "").trim();
 
@@ -79,53 +88,44 @@ export const registerPhoneCustomer = createServerFn({ method: "POST" })
       throw new Error("Please enter your name.");
     }
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { data: existing } = await supabaseAdmin
-      .from("profiles")
-      .select("id")
-      .eq("phone", phone)
-      .maybeSingle();
+    await assertPhoneSignupCanSignIn();
 
-    if (existing) {
-      throw new Error("This phone number is already registered. Please sign in with your PIN.");
-    }
-
-    const { email, password } = phoneCredentials(phone, pin);
-    const { data: created, error: createErr } = await supabaseAdmin.auth.admin.createUser({
+    const { email } = phoneCredentials(phone, password);
+    const authClient = createServerAuthClient();
+    const { data: created, error: createErr } = await authClient.auth.signUp({
       email,
       password,
-      email_confirm: true,
-      user_metadata: {
-        phone,
-        full_name: fullName,
-        default_address: defaultAddress,
-      },
-    });
-
-    if (createErr || !created.user) {
-      throw new Error(createErr?.message ?? "Could not create your customer account.");
-    }
-
-    await supabaseAdmin
-      .from("profiles")
-      .upsert(
-        {
-          id: created.user.id,
+      options: {
+        data: {
           phone,
           full_name: fullName,
           default_address: defaultAddress,
         },
-        { onConflict: "id" },
-      );
+      },
+    });
 
-    const authClient = createServerAuthClient();
+    if (createErr || !created.user) {
+      const message = createErr?.message ?? "Could not create your customer account.";
+      if (/already registered|already exists/i.test(message)) {
+        throw new Error("This phone number is already registered. Please sign in with your password.");
+      }
+      throw new Error(message);
+    }
+
+    if (created.session) {
+      return {
+        access_token: created.session.access_token,
+        refresh_token: created.session.refresh_token,
+      };
+    }
+
     const { data: signInData, error: signInErr } = await authClient.auth.signInWithPassword({
       email,
       password,
     });
 
     if (signInErr || !signInData.session) {
-      throw new Error(signInErr?.message ?? "Account created, please sign in with your PIN.");
+      throw new Error(signInErr?.message ?? "Account created, please sign in with your password.");
     }
 
     return {
@@ -135,20 +135,20 @@ export const registerPhoneCustomer = createServerFn({ method: "POST" })
   });
 
 export const loginPhoneCustomer = createServerFn({ method: "POST" })
-  .inputValidator((input: { phone: string; pin: string }) => input)
+  .inputValidator((input: { phone: string; password: string }) => input)
   .handler(async ({ data }) => {
     const phone = sanitizePhone(data.phone);
-    const pin = assertPin(data.pin);
-    const { email, password } = phoneCredentials(phone, pin);
+    const password = assertPassword(data.password);
+    const { email, password: authPassword } = phoneCredentials(phone, password);
 
     const authClient = createServerAuthClient();
     const { data: signInData, error } = await authClient.auth.signInWithPassword({
       email,
-      password,
+      password: authPassword,
     });
 
     if (error || !signInData.session) {
-      throw new Error("Incorrect 4-digit PIN for this phone number.");
+      throw new Error("Incorrect password, or this number is not registered yet.");
     }
 
     return {

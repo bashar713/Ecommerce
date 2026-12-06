@@ -12,6 +12,7 @@ import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
 import {
   ORDER_STATUS_META,
+  formatCount,
   formatMoney,
   formatOrderDate,
   type OrderStatus,
@@ -233,7 +234,7 @@ function AccountPage() {
                     : "border-transparent text-muted-foreground hover:text-foreground"
                 }`}
               >
-                Order History ({orders.length})
+                Order History ({formatCount(orders.length)})
               </button>
               <button
                 type="button"
@@ -310,7 +311,7 @@ function AccountPage() {
                               <span>
                                 {item.product_name}{" "}
                                 <span className="text-muted-foreground">
-                                  ({item.size_label}) × {item.quantity}
+                                  ({item.size_label}) × {formatCount(item.quantity)}
                                 </span>
                               </span>
                               <span>

@@ -1,0 +1,4 @@
+;/*FB_PKG_DELIM*/
+
+__d("PolarisPostRoot.entrypoint",["JSResourceForInteraction","PolarisDesktopPostPageRelatedMediaGridQuery$Parameters"],(function(t,n,r,o,a,i,l){"use strict";var e={getPreloadProps:function(t){var e=t.routeProps.media_owner_id;return{queries:{polarisRelatedMediaQuery:{options:{},parameters:r("PolarisDesktopPostPageRelatedMediaGridQuery$Parameters"),variables:{count:7,media_owner_id:e}}}}},root:r("JSResourceForInteraction")("PolarisPostRoot.react").__setRef("PolarisPostRoot.entrypoint")};l.default=e}),98);
+__d("PolarisStoriesArchiveRoot.entrypoint",["JSResourceForInteraction"],(function(t,n,r,o,a,i,l){"use strict";var e={getPreloadProps:function(t){return{queries:{}}},root:r("JSResourceForInteraction")("PolarisStoriesArchiveRoot.react").__setRef("PolarisStoriesArchiveRoot.entrypoint")};l.default=e}),98);

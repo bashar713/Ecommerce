@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { useCart } from "@/lib/cart";
-import { calculateDeliveryFee, formatMoney } from "@/lib/format";
+import { calculateDeliveryFee, formatCount, formatMoney } from "@/lib/format";
 import { getStoreSettings } from "@/functions/store.functions";
 
 export function CartDrawer() {
@@ -104,7 +104,7 @@ export function CartDrawer() {
                           <Minus className="h-3 w-3" />
                         </button>
                         <span className="min-w-7 text-center text-xs font-medium">
-                          {item.quantity}
+                          {formatCount(item.quantity)}
                         </span>
                         <button
                           type="button"

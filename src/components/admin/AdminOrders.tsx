@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import {
   ORDER_STATUS_META,
   buildWhatsAppUrl,
+  formatCount,
   formatMoney,
   formatOrderDate,
   type OrderStatus,
@@ -92,7 +93,7 @@ export function AdminOrders({
       <div className="flex flex-wrap gap-2">
         {STATUS_FILTERS.map((st) => {
           const active = statusFilter === st;
-          const label = st === "all" ? `All (${orders.length})` : ORDER_STATUS_META[st].label;
+          const label = st === "all" ? `All (${formatCount(orders.length)})` : ORDER_STATUS_META[st].label;
           return (
             <button
               key={st}
@@ -250,7 +251,7 @@ export function AdminOrders({
                         <span>
                           {item.product_name}{" "}
                           <span className="text-muted-foreground">
-                            ({item.size_label}) × {item.quantity}
+                            ({item.size_label}) × {formatCount(item.quantity)}
                           </span>
                         </span>
                         <span className="font-medium">
@@ -360,7 +361,7 @@ export function AdminOrders({
                       <tr key={item.id} className="border-b border-border/60">
                         <td className="py-2">{item.product_name}</td>
                         <td className="py-2">{item.size_label}</td>
-                        <td className="py-2">{item.quantity}</td>
+                        <td className="py-2">{formatCount(item.quantity)}</td>
                         <td className="py-2 text-right">
                           {formatMoney(Number(item.unit_price) * item.quantity, currencySymbol)}
                         </td>

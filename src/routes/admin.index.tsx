@@ -11,7 +11,10 @@ import {
 import { AdminOverview } from "@/components/admin/AdminOverview";
 import { AdminOrders } from "@/components/admin/AdminOrders";
 import { AdminProducts } from "@/components/admin/AdminProducts";
+import { AdminCategories } from "@/components/admin/AdminCategories";
 import { AdminSettings } from "@/components/admin/AdminSettings";
+import { normalizeCategories } from "@/lib/catalog";
+import { formatCount } from "@/lib/format";
 
 export const Route = createFileRoute("/admin/")({
   ssr: false,
@@ -31,7 +34,7 @@ export const Route = createFileRoute("/admin/")({
   component: AdminDashboardPage,
 });
 
-type AdminTab = "overview" | "orders" | "products" | "settings";
+type AdminTab = "overview" | "orders" | "products" | "departments" | "settings";
 
 function AdminDashboardPage() {
   const navigate = useNavigate();
@@ -57,6 +60,7 @@ function AdminDashboardPage() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["admin-dashboard"] }),
       queryClient.invalidateQueries({ queryKey: ["storefront"] }),
+      queryClient.invalidateQueries({ queryKey: ["product"] }),
       queryClient.invalidateQueries({ queryKey: ["store-settings"] }),
     ]);
   }
@@ -71,8 +75,9 @@ function AdminDashboardPage() {
 
   const tabs: Array<{ id: AdminTab; label: string }> = [
     { id: "overview", label: "Overview" },
-    { id: "orders", label: `Orders (${data?.orders.length ?? 0})` },
-    { id: "products", label: `Perfumes (${data?.products.length ?? 0})` },
+    { id: "orders", label: `Orders (${formatCount(data?.orders.length ?? 0)})` },
+    { id: "products", label: `Products (${formatCount(data?.products.length ?? 0)})` },
+    { id: "departments", label: "Departments" },
     { id: "settings", label: "Settings" },
   ];
 
@@ -160,7 +165,15 @@ function AdminDashboardPage() {
         ) : tab === "products" ? (
           <AdminProducts
             products={data.products}
+            categories={normalizeCategories(data.categories)}
+            categoriesReady={data.categoriesReady}
             currencySymbol={data.settings.currency_symbol}
+            onRefresh={handleRefresh}
+          />
+        ) : tab === "departments" ? (
+          <AdminCategories
+            categories={normalizeCategories(data.categories)}
+            categoriesReady={data.categoriesReady}
             onRefresh={handleRefresh}
           />
         ) : (

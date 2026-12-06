@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Search, ShoppingBag, User, X } from "lucide-react";
 import { useCart } from "@/lib/cart";
 import { useAuth } from "@/lib/auth";
+import { formatCount } from "@/lib/format";
 
 interface StoreHeaderProps {
   storeName?: string;
@@ -77,7 +78,7 @@ export function StoreHeader({
             <ShoppingBag className="h-[18px] w-[18px] stroke-[1.6]" />
             {itemCount > 0 && (
               <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-medium text-primary-foreground">
-                {itemCount}
+                {formatCount(itemCount)}
               </span>
             )}
           </button>

@@ -6,11 +6,7 @@ import { Label } from "@/components/ui/label";
 import { COUNTRY_CODES, normalizePhone } from "@/lib/format";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
-import {
-  checkPhoneExists,
-  loginPhoneCustomer,
-  registerPhoneCustomer,
-} from "@/functions/auth.functions";
+import { loginPhoneCustomer, registerPhoneCustomer } from "@/functions/auth.functions";
 
 interface PhoneAuthCardProps {
   defaultCountryCode?: string;
@@ -22,7 +18,7 @@ interface PhoneAuthCardProps {
 export function PhoneAuthCard({
   defaultCountryCode = "+972",
   title = "Quick Mobile Sign In",
-  subtitle = "Use your mobile number and a 4-digit PIN — no password needed.",
+  subtitle = "Use your mobile number and a password. No text message required.",
   onAuthenticated,
 }: PhoneAuthCardProps) {
   const { refreshProfile } = useAuth();
@@ -30,7 +26,7 @@ export function PhoneAuthCard({
   const [countryCode, setCountryCode] = useState(defaultCountryCode);
   const [localPhone, setLocalPhone] = useState("");
   const [normalizedPhone, setNormalizedPhone] = useState("");
-  const [pin, setPin] = useState("");
+  const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [defaultAddress, setDefaultAddress] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -44,35 +40,27 @@ export function PhoneAuthCard({
       setError("Please enter a valid mobile number.");
       return;
     }
-    setSubmitting(true);
-    try {
-      const res = await checkPhoneExists({ data: { phone: formatted } });
-      setNormalizedPhone(res.phone);
-      setPin("");
-      setStep(res.exists ? "login" : "register");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not check phone number.");
-    } finally {
-      setSubmitting(false);
-    }
+    setNormalizedPhone(formatted);
+    setPassword("");
+    setStep("login");
   }
 
-  async function handlePinSubmit(e: FormEvent) {
+  async function handlePasswordSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!/^\d{4}$/.test(pin.trim())) {
-      setError("Please enter a 4-digit numeric PIN.");
+    if (password.trim().length < 6) {
+      setError("Please use a password of at least 6 characters.");
       return;
     }
     setSubmitting(true);
     try {
       const tokens =
         step === "login"
-          ? await loginPhoneCustomer({ data: { phone: normalizedPhone, pin } })
+          ? await loginPhoneCustomer({ data: { phone: normalizedPhone, password } })
           : await registerPhoneCustomer({
               data: {
                 phone: normalizedPhone,
-                pin,
+                password,
                 fullName,
                 defaultAddress,
               },
@@ -148,7 +136,7 @@ export function PhoneAuthCard({
           </Button>
         </form>
       ) : (
-        <form onSubmit={handlePinSubmit} className="space-y-4">
+        <form onSubmit={handlePasswordSubmit} className="space-y-4">
           <button
             type="button"
             onClick={() => {
@@ -164,7 +152,7 @@ export function PhoneAuthCard({
           {step === "register" && (
             <>
               <p className="text-xs text-muted-foreground">
-                Welcome to Rasha. Set a quick 4-digit PIN for fast 1-click reorders next time.
+                Welcome to Rasha. Choose a password of at least 6 characters for your next order.
               </p>
               <div className="space-y-1.5">
                 <Label htmlFor="rasha-name">Full Name</Label>
@@ -191,19 +179,19 @@ export function PhoneAuthCard({
           )}
 
           <div className="space-y-1.5">
-            <Label htmlFor="rasha-pin">
-              {step === "login" ? "Enter your 4-digit PIN" : "Create a 4-digit PIN"}
+            <Label htmlFor="rasha-password">
+              {step === "login" ? "Password" : "Create a password"}
             </Label>
             <Input
-              id="rasha-pin"
+              id="rasha-password"
               type="password"
-              inputMode="numeric"
-              maxLength={4}
-              placeholder="••••"
-              value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+              autoComplete={step === "login" ? "current-password" : "new-password"}
+              minLength={6}
+              placeholder="At least 6 characters"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
               required
-              className="h-12 text-center text-xl tracking-[0.5em]"
+              className="h-11"
             />
           </div>
 
@@ -220,6 +208,16 @@ export function PhoneAuthCard({
               "Create & Continue"
             )}
           </Button>
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setStep(step === "login" ? "register" : "login");
+            }}
+            className="w-full text-center text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+          >
+            {step === "login" ? "New here? Create an account" : "Already have a password? Sign in"}
+          </button>
         </form>
       )}
     </div>

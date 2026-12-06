@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
-import { calculateDeliveryFee, formatMoney } from "@/lib/format";
+import { calculateDeliveryFee, formatCount, formatMoney } from "@/lib/format";
 import { PAYMENT_METHODS, validatePaymentSelection, type PaymentMethodId } from "@/lib/payment";
 import { supabase } from "@/integrations/supabase/client";
 import { getStoreSettings } from "@/functions/store.functions";
@@ -327,7 +327,7 @@ function CheckoutPage() {
                       <div className="flex-1">
                         <p className="font-medium text-foreground">{item.name}</p>
                         <p className="text-xs text-muted-foreground">
-                          {item.sizeLabel} × {item.quantity}
+                          {item.sizeLabel} × {formatCount(item.quantity)}
                         </p>
                       </div>
                       <span className="font-medium text-foreground">

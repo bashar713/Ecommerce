@@ -34,5 +34,5 @@ use the editor.
 - Keep customer and admin roles strictly in `public.user_roles` checked via `public.has_role` — never store role flags on `public.profiles` so users cannot self-escalate privileges.
 - Route all order creation and status changes through atomic database RPCs (`place_order`, `update_order_status`) so inventory deducts on purchase and restores on cancellation without race conditions.
 - Serve uploaded product photos from the private `product-images` bucket through `/api/public/images/$` so storage remains protected from anonymous writes while storefronts load images with immutable caching.
-- Authenticate phone-only customers through server functions (`src/functions/auth.functions.ts`) using normalized phone + 4-digit PIN synthetic credentials so guest browsing works seamlessly without SMS infrastructure.
+- Authenticate phone-only customers through server functions (`src/functions/auth.functions.ts`) using normalized phone + password (minimum 6 characters) synthetic credentials so guest browsing works seamlessly without SMS infrastructure.
 - Keep payment selection behind `src/lib/payment.ts` so Cash on Delivery stays active for MVP and card gateways can be enabled without rewriting checkout.

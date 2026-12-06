@@ -1,6 +1,7 @@
 import { AlertTriangle, Clock, Package, TrendingUp } from "lucide-react";
 import {
   ORDER_STATUS_META,
+  formatCount,
   formatMoney,
   formatOrderDate,
   type OrderStatus,
@@ -41,16 +42,16 @@ export function AdminOverview({
     },
     {
       label: "Pending Orders",
-      value: String(metrics.pendingOrdersCount),
+      value: formatCount(metrics.pendingOrdersCount),
       sub: metrics.pendingOrdersCount > 0 ? "Action required" : "All caught up",
       icon: Clock,
     },
     {
       label: "Catalog & Stock",
-      value: `${metrics.totalProducts} perfumes`,
+      value: `${formatCount(metrics.totalProducts)} products`,
       sub:
         metrics.lowStockCount > 0
-          ? `${metrics.lowStockCount} variant(s) low on stock`
+          ? `${formatCount(metrics.lowStockCount)} variant(s) low on stock`
           : "All sizes stocked",
       icon: metrics.lowStockCount > 0 ? AlertTriangle : Package,
     },
@@ -100,7 +101,7 @@ export function AdminOverview({
                       #{order.order_number} · {order.customer_name}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {formatOrderDate(order.created_at)} · {order.order_items.length} item(s) ·{" "}
+                      {formatOrderDate(order.created_at)} · {formatCount(order.order_items.length)} item(s) ·{" "}
                       {order.delivery_method === "pickup" ? "Pickup" : "Delivery"}
                     </p>
                   </div>

@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { attributeKey, slugify, type AttributeType } from "@/lib/catalog";
 import type { OrderStatus } from "@/lib/format";
 
 async function assertAdmin(supabase: SupabaseClient<Database>, userId: string) {
@@ -44,6 +45,11 @@ export const getAdminDashboardData = createServerFn({ method: "GET" })
         .order("created_at", { ascending: false }),
       context.supabase.from("store_settings").select("*").eq("id", 1).single(),
     ]);
+
+    const categoriesRes = await context.supabase
+      .from("categories")
+      .select("*, category_attributes(*)")
+      .order("sort_order", { ascending: true });
 
     if (ordersRes.error) throw new Error(ordersRes.error.message);
     if (productsRes.error) throw new Error(productsRes.error.message);
@@ -89,6 +95,8 @@ export const getAdminDashboardData = createServerFn({ method: "GET" })
     return {
       orders,
       products,
+      categories: categoriesRes.error ? [] : (categoriesRes.data ?? []),
+      categoriesReady: !categoriesRes.error,
       settings: settingsRes.data,
       metrics: {
         todayRevenue,
@@ -125,13 +133,9 @@ export interface SaveProductInput {
   id?: string;
   name: string;
   brand: string;
-  category: string;
-  scent_family: string;
-  concentration: string;
+  categoryId: string;
+  attributes: Record<string, string>;
   description: string;
-  top_notes: string;
-  heart_notes: string;
-  base_notes: string;
   image_url: string;
   gallery_urls: string[];
   is_active: boolean;
@@ -146,8 +150,23 @@ export const adminSaveProduct = createServerFn({ method: "POST" })
 
     const name = data.name.trim();
     const brand = data.brand.trim();
-    if (!name || !brand) throw new Error("Perfume name and brand are required.");
-    if (!data.variants.length) throw new Error("Add at least one size variant.");
+    if (!name || !brand) throw new Error("Product name and brand are required.");
+    if (!data.categoryId) throw new Error("Choose a department.");
+    if (!data.variants.length) throw new Error("Add at least one version.");
+
+    const { data: department, error: departmentErr } = await context.supabase
+      .from("categories")
+      .select("id, name, category_attributes(*)")
+      .eq("id", data.categoryId)
+      .single();
+    if (departmentErr || !department) throw new Error("That department no longer exists.");
+
+    const attributes: Record<string, string> = {};
+    for (const field of department.category_attributes) {
+      const value = (data.attributes[field.key] ?? "").trim();
+      if (field.is_required && !value) throw new Error(`${field.label} is required.`);
+      if (value) attributes[field.key] = value;
+    }
 
     for (const v of data.variants) {
       if (!v.size_label.trim()) throw new Error("Each size variant needs a label (e.g. 50ml).");
@@ -157,24 +176,23 @@ export const adminSaveProduct = createServerFn({ method: "POST" })
       }
     }
 
-    const combinedNotes = [data.top_notes, data.heart_notes, data.base_notes]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    const primaryImage = data.image_url.trim() || data.gallery_urls[0] || "/images/santal-blanc.png";
-    const gallery = Array.from(new Set([primaryImage, ...data.gallery_urls.filter(Boolean)]));
+    const primaryImage = data.image_url.trim() || data.gallery_urls.find((url) => url.trim()) || "";
+    const gallery = Array.from(new Set([primaryImage, ...data.gallery_urls].map((url) => url.trim()).filter(Boolean)));
+    const specText = Object.values(attributes).join(" ").toLowerCase();
 
     const payload = {
       name,
       brand,
-      category: data.category,
-      scent_family: data.scent_family,
-      concentration: data.concentration,
+      category: department.name,
+      category_id: department.id,
+      attributes,
+      scent_family: attributes["scent_family"] || attributes["scent_profile"] || "Woody",
+      concentration: attributes["concentration"] || "Eau de Parfum",
       description: data.description.trim(),
-      top_notes: data.top_notes.trim(),
-      heart_notes: data.heart_notes.trim(),
-      base_notes: data.base_notes.trim(),
-      scent_notes: combinedNotes,
+      top_notes: attributes["top_notes"] || "",
+      heart_notes: attributes["heart_notes"] || "",
+      base_notes: attributes["base_notes"] || "",
+      scent_notes: specText,
       image_url: primaryImage,
       gallery_urls: gallery,
       is_active: data.is_active,
@@ -307,12 +325,19 @@ export const adminUploadProductImage = createServerFn({ method: "POST" })
     const ext = (data.fileName.split(".").pop() ?? "png").toLowerCase().replace(/[^a-z0-9]/g, "") || "png";
     const storagePath = `perfumes/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.storage
+    const { error } = await context.supabase.storage
       .from("product-images")
       .upload(storagePath, rawBytes, { contentType: data.contentType, upsert: false });
 
-    if (error) throw new Error(error.message);
+    if (error) {
+      const missingBucket =
+        /bucket not found/i.test(error.message) || error.message.includes("NoSuchBucket");
+      throw new Error(
+        missingBucket
+          ? "The product-images storage bucket does not exist yet. Create it in Supabase, then upload again."
+          : error.message,
+      );
+    }
     return { url: `/api/public/images/${storagePath}` };
   });
 
@@ -347,6 +372,114 @@ export const adminUpdateStoreSettings = createServerFn({ method: "POST" })
         updated_at: new Date().toISOString(),
       })
       .eq("id", 1);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const adminSaveCategory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (input: {
+      id?: string;
+      name: string;
+      variantLabel: string;
+      variantPresets: string[];
+    }) => input,
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const name = data.name.trim();
+    if (!name) throw new Error("Department name is required.");
+    const payload = {
+      name,
+      slug: slugify(name),
+      variant_label: data.variantLabel.trim() || "Option",
+      variant_presets: data.variantPresets.map((item) => item.trim()).filter(Boolean),
+    };
+
+    if (data.id) {
+      const { error } = await context.supabase.from("categories").update(payload).eq("id", data.id);
+      if (error) throw new Error(error.message);
+      return { id: data.id };
+    }
+
+    const { data: created, error } = await context.supabase
+      .from("categories")
+      .insert({ ...payload, sort_order: 100 })
+      .select("id")
+      .single();
+    if (error || !created) throw new Error(error?.message ?? "Could not create the department.");
+    return { id: created.id };
+  });
+
+export const adminDeleteCategory = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { categoryId: string }) => input)
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { count, error: countErr } = await context.supabase
+      .from("products")
+      .select("id", { count: "exact", head: true })
+      .eq("category_id", data.categoryId)
+      .eq("is_archived", false);
+    if (countErr) throw new Error(countErr.message);
+    if ((count ?? 0) > 0) {
+      throw new Error("Move or archive the products in this department before deleting it.");
+    }
+    const { error } = await context.supabase.from("categories").delete().eq("id", data.categoryId);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const adminSaveAttribute = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (input: {
+      id?: string;
+      categoryId: string;
+      label: string;
+      type: AttributeType;
+      options: string[];
+      isFilterable: boolean;
+      isRequired: boolean;
+    }) => input,
+  )
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const label = data.label.trim();
+    if (!label) throw new Error("Field label is required.");
+    const options = data.type === "select" ? data.options.map((item) => item.trim()).filter(Boolean) : null;
+    if (data.type === "select" && (!options || options.length === 0)) {
+      throw new Error("A choice field needs at least one option.");
+    }
+    const payload = {
+      category_id: data.categoryId,
+      label,
+      type: data.type,
+      options,
+      is_filterable: data.isFilterable,
+      is_required: data.isRequired,
+    };
+    if (data.id) {
+      const { error } = await context.supabase.from("category_attributes").update(payload).eq("id", data.id);
+      if (error) throw new Error(error.message);
+      return { id: data.id };
+    }
+    const { data: created, error } = await context.supabase
+      .from("category_attributes")
+      .insert({ ...payload, key: attributeKey(label), sort_order: 50 })
+      .select("id")
+      .single();
+    if (error || !created) throw new Error(error?.message ?? "Could not add the field.");
+    return { id: created.id };
+  });
+
+export const adminDeleteAttribute = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { attributeId: string }) => input)
+  .handler(async ({ data, context }) => {
+    await assertAdmin(context.supabase, context.userId);
+    const { error } = await context.supabase.from("category_attributes").delete().eq("id", data.attributeId);
     if (error) throw new Error(error.message);
     return { ok: true };
   });

@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/integrations/supabase/types";
+import { normalizeCategories, type StoreCategory } from "@/lib/catalog";
 
 export type StoreSettingsRow = Database["public"]["Tables"]["store_settings"]["Row"];
 export type ProductRow = Database["public"]["Tables"]["products"]["Row"];
@@ -44,7 +45,7 @@ export const getStoreSettings = createServerFn({ method: "GET" }).handler(async 
 
 export const getStorefrontData = createServerFn({ method: "GET" }).handler(async () => {
   const supabase = createPublicServerClient();
-  const [settingsRes, productsRes] = await Promise.all([
+  const [settingsRes, productsRes, categoriesRes] = await Promise.all([
     supabase.from("store_settings").select("*").eq("id", 1).single(),
     supabase
       .from("products")
@@ -52,6 +53,7 @@ export const getStorefrontData = createServerFn({ method: "GET" }).handler(async
       .eq("is_active", true)
       .eq("is_archived", false)
       .order("created_at", { ascending: true }),
+    supabase.from("categories").select("*, category_attributes(*)").order("sort_order", { ascending: true }),
   ]);
 
   if (settingsRes.error || !settingsRes.data) {
@@ -71,6 +73,7 @@ export const getStorefrontData = createServerFn({ method: "GET" }).handler(async
   return {
     settings: settingsRes.data,
     products,
+    categories: categoriesRes.error ? [] : (categoriesRes.data ?? []),
   };
 });
 
@@ -96,7 +99,11 @@ export const getProductById = createServerFn({ method: "GET" })
       throw new Error(productRes.error.message);
     }
     if (!productRes.data) {
-      return { settings: settingsRes.data, product: null as ProductWithVariants | null };
+      return {
+        settings: settingsRes.data,
+        product: null as ProductWithVariants | null,
+        category: null as StoreCategory | null,
+      };
     }
 
     const product: ProductWithVariants = {
@@ -106,7 +113,19 @@ export const getProductById = createServerFn({ method: "GET" })
       ),
     };
 
-    return { settings: settingsRes.data, product };
+    let category: StoreCategory | null = null;
+    if (product.category_id) {
+      const categoryRes = await supabase
+        .from("categories")
+        .select("*, category_attributes(*)")
+        .eq("id", product.category_id)
+        .maybeSingle();
+      if (!categoryRes.error && categoryRes.data) {
+        category = normalizeCategories([categoryRes.data])[0] ?? null;
+      }
+    }
+
+    return { settings: settingsRes.data, product, category };
   });
 
 export const getLiveVariantsByIds = createServerFn({ method: "POST" })

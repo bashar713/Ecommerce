@@ -7,7 +7,13 @@ import { StoreHeader } from "@/components/StoreHeader";
 import { WhatsAppFab } from "@/components/WhatsAppFab";
 import { Button } from "@/components/ui/button";
 import { useCart } from "@/lib/cart";
-import { CATEGORIES, SCENT_FAMILIES, formatMoney } from "@/lib/format";
+import { formatMoney } from "@/lib/format";
+import {
+  normalizeCategories,
+  productMatchesAttributeFilter,
+  readAttributes,
+  sortAttributes,
+} from "@/lib/catalog";
 import { getStorefrontData, type ProductWithVariants } from "@/functions/store.functions";
 
 const storefrontQueryOptions = queryOptions({
@@ -40,27 +46,38 @@ export const Route = createFileRoute("/")({
 function StorefrontPage() {
   const { data } = useSuspenseQuery(storefrontQueryOptions);
   const { settings, products } = data;
+  const categories = useMemo(() => normalizeCategories(data.categories), [data.categories]);
   const { addItem, setDrawerOpen } = useCart();
 
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
-  const [selectedFamily, setSelectedFamily] = useState<string | null>(null);
+  const [attributeFilters, setAttributeFilters] = useState<Record<string, string>>({});
 
   const symbol = settings.currency_symbol;
+  const activeDepartment = categories.find((category) => category.id === selectedCategory);
+  const filterFields = sortAttributes(activeDepartment?.category_attributes ?? []).filter(
+    (field) => field.is_filterable,
+  );
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
-      if (selectedCategory !== "All" && p.category !== selectedCategory) return false;
-      if (selectedFamily && p.scent_family !== selectedFamily) return false;
+      if (selectedCategory !== "All" && p.category_id !== selectedCategory && p.category !== activeDepartment?.name) {
+        return false;
+      }
+      const values = readAttributes(p.attributes);
+      const variantLabels = p.product_variants.map((variant) => variant.size_label);
+      for (const [key, selected] of Object.entries(attributeFilters)) {
+        if (!selected) continue;
+        if (!productMatchesAttributeFilter(values, variantLabels, key, selected)) return false;
+      }
       if (q) {
-        const haystack =
-          `${p.name} ${p.brand} ${p.category} ${p.scent_family} ${p.top_notes} ${p.heart_notes} ${p.base_notes} ${p.scent_notes}`.toLowerCase();
+        const haystack = `${p.name} ${p.brand} ${p.category} ${Object.values(values).join(" ")}`.toLowerCase();
         if (!haystack.includes(q)) return false;
       }
       return true;
     });
-  }, [products, search, selectedCategory, selectedFamily]);
+  }, [products, search, selectedCategory, activeDepartment?.name, attributeFilters]);
 
   function handleQuickAdd(product: ProductWithVariants) {
     const variant =
@@ -133,67 +150,94 @@ function StorefrontPage() {
       <main id="collection" className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
         <div className="space-y-4 border-b border-border pb-6">
           <div className="flex flex-wrap items-center gap-2">
-            {CATEGORIES.map((category) => {
-              const active = selectedCategory === category;
+            {["All", ...categories.map((category) => category.id)].map((categoryId) => {
+              const label = categoryId === "All" ? "All" : categories.find((category) => category.id === categoryId)?.name;
+              const active = selectedCategory === categoryId;
               return (
                 <button
-                  key={category}
+                  key={categoryId}
                   type="button"
-                  onClick={() => setSelectedCategory(category)}
+                  onClick={() => {
+                    setSelectedCategory(categoryId);
+                    setAttributeFilters({});
+                  }}
                   className={`rounded-full px-4 py-1.5 text-xs tracking-[0.12em] uppercase transition-colors ${
                     active
                       ? "bg-primary text-primary-foreground"
                       : "border border-border bg-card text-foreground/80 hover:border-foreground/40"
                   }`}
                 >
-                  {category}
+                  {label}
                 </button>
               );
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="mr-1 text-[11px] tracking-[0.14em] text-muted-foreground uppercase">
-              Notes:
-            </span>
-            {SCENT_FAMILIES.map((family) => {
-              const active = selectedFamily === family;
-              return (
-                <button
-                  key={family}
-                  type="button"
-                  onClick={() => setSelectedFamily(active ? null : family)}
-                  className={`rounded-full px-3 py-1 text-xs transition-colors ${
-                    active
-                      ? "border border-gold bg-gold/15 text-foreground"
-                      : "border border-transparent bg-surface text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {family}
-                </button>
-              );
-            })}
-            {(selectedCategory !== "All" || selectedFamily || search) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedCategory("All");
-                  setSelectedFamily(null);
-                  setSearch("");
-                }}
-                className="ml-auto text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
-              >
-                Reset
-              </button>
-            )}
-          </div>
+          {filterFields.map((field) => {
+            const choices = field.options?.length
+              ? field.options
+              : Array.from(
+                  new Set(
+                    products.flatMap((product) => {
+                      if (product.category_id !== activeDepartment?.id && product.category !== activeDepartment?.name) {
+                        return [];
+                      }
+                      const value = readAttributes(product.attributes)[field.key];
+                      return value ? [value] : [];
+                    }),
+                  ),
+                );
+            if (!choices.length) return null;
+            return (
+              <div key={field.id} className="flex flex-wrap items-center gap-2">
+                <span className="mr-1 text-[11px] tracking-[0.14em] text-muted-foreground uppercase">
+                  {field.label}:
+                </span>
+                {choices.map((choice) => {
+                  const active = attributeFilters[field.key] === choice;
+                  return (
+                    <button
+                      key={choice}
+                      type="button"
+                      onClick={() =>
+                        setAttributeFilters((current) => ({
+                          ...current,
+                          [field.key]: active ? "" : choice,
+                        }))
+                      }
+                      className={`rounded-full px-3 py-1 text-xs transition-colors ${
+                        active
+                          ? "border border-gold bg-gold/15 text-foreground"
+                          : "border border-transparent bg-surface text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {choice}
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+          {(selectedCategory !== "All" || Object.values(attributeFilters).some(Boolean) || search) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedCategory("All");
+                setAttributeFilters({});
+                setSearch("");
+              }}
+              className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+            >
+              Reset
+            </button>
+          )}
         </div>
 
         {filteredProducts.length === 0 ? (
           <div className="py-20 text-center">
-            <p className="font-display text-2xl text-foreground">No fragrances matched your filter.</p>
+            <p className="font-display text-2xl text-foreground">No products matched your filter.</p>
             <p className="mt-2 text-sm text-muted-foreground">
-              Try another scent note or view the full collection.
+              Try another department or view the full collection.
             </p>
           </div>
         ) : (
@@ -213,12 +257,14 @@ function StorefrontPage() {
                     params={{ id: product.id }}
                     className="relative aspect-[3/4] overflow-hidden rounded-sm bg-surface"
                   >
-                    <img
-                      src={product.image_url}
-                      alt={`${product.brand} ${product.name}`}
-                      loading="lazy"
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-                    />
+                    {product.image_url ? (
+                      <img
+                        src={product.image_url}
+                        alt={`${product.brand} ${product.name}`}
+                        loading="lazy"
+                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                      />
+                    ) : null}
                     {soldOut && (
                       <span className="absolute top-3 left-3 rounded-full bg-background/90 px-2.5 py-1 text-[10px] tracking-[0.14em] text-muted-foreground uppercase">
                         Sold Out

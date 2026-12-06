@@ -48,11 +48,24 @@ export const ORDER_STATUS_META: Record<OrderStatus, { label: string; badgeClass:
   },
 };
 
+function withThousandsSeparator(value: string): string {
+  const sign = value.startsWith("-") ? "-" : "";
+  const unsigned = sign ? value.slice(1) : value;
+  const [whole, fraction] = unsigned.split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return fraction !== undefined ? `${sign}${grouped}.${fraction}` : `${sign}${grouped}`;
+}
+
+export function formatCount(value: number): string {
+  const safe = Number.isFinite(value) ? Math.trunc(value) : 0;
+  return withThousandsSeparator(String(safe));
+}
+
 export function formatMoney(amount: number, symbol = "₪"): string {
   const safe = Number.isFinite(amount) ? amount : 0;
   const rounded = Math.round(safe * 100) / 100;
   const formatted = Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(2);
-  return `${symbol}${formatted}`;
+  return `${symbol}${withThousandsSeparator(formatted)}`;
 }
 
 export function normalizePhone(countryCode: string, rawLocal: string): string {
@@ -95,7 +108,7 @@ export function getStockStatus(stockQuantity: number): {
   if (stockQuantity <= 3) {
     return {
       state: "low_stock",
-      label: `Low Stock — Only ${stockQuantity} left`,
+      label: `Low Stock — Only ${formatCount(stockQuantity)} left`,
     };
   }
   return { state: "in_stock", label: "In Stock" };

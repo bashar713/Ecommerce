@@ -5,6 +5,7 @@ import { StoreHeader } from "@/components/StoreHeader";
 import { useAuth } from "@/lib/auth";
 import {
   ORDER_STATUS_META,
+  formatCount,
   formatMoney,
   formatOrderDate,
   type OrderStatus,
@@ -111,7 +112,7 @@ function OrderConfirmationPage() {
                     <div>
                       <p className="font-medium text-foreground">{item.product_name}</p>
                       <p className="text-xs text-muted-foreground">
-                        {item.size_label} × {item.quantity}
+                        {item.size_label} × {formatCount(item.quantity)}
                       </p>
                     </div>
                     <span className="font-medium text-foreground">

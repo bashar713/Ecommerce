@@ -175,11 +175,87 @@ export type Database = {
           },
         ]
       }
+      categories: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          slug: string
+          sort_order: number
+          variant_label: string
+          variant_presets: Json
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          slug: string
+          sort_order?: number
+          variant_label?: string
+          variant_presets?: Json
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          slug?: string
+          sort_order?: number
+          variant_label?: string
+          variant_presets?: Json
+        }
+        Relationships: []
+      }
+      category_attributes: {
+        Row: {
+          category_id: string
+          id: string
+          is_filterable: boolean
+          is_required: boolean
+          key: string
+          label: string
+          options: Json | null
+          sort_order: number
+          type: string
+        }
+        Insert: {
+          category_id: string
+          id?: string
+          is_filterable?: boolean
+          is_required?: boolean
+          key: string
+          label: string
+          options?: Json | null
+          sort_order?: number
+          type: string
+        }
+        Update: {
+          category_id?: string
+          id?: string
+          is_filterable?: boolean
+          is_required?: boolean
+          key?: string
+          label?: string
+          options?: Json | null
+          sort_order?: number
+          type?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "category_attributes_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       products: {
         Row: {
+          attributes: Json
           base_notes: string
           brand: string
           category: string
+          category_id: string | null
           concentration: string
           created_at: string
           description: string
@@ -197,9 +273,11 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          attributes?: Json
           base_notes?: string
           brand: string
           category: string
+          category_id?: string | null
           concentration?: string
           created_at?: string
           description?: string
@@ -216,9 +294,11 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          attributes?: Json
           base_notes?: string
           brand?: string
           category?: string
+          category_id?: string | null
           concentration?: string
           created_at?: string
           description?: string
@@ -234,7 +314,15 @@ export type Database = {
           top_notes?: string
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "products_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       profiles: {
         Row: {

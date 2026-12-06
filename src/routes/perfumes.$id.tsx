@@ -8,6 +8,7 @@ import { WhatsAppFab } from "@/components/WhatsAppFab";
 import { Button } from "@/components/ui/button";
 import { useCart } from "@/lib/cart";
 import { formatMoney, getStockStatus } from "@/lib/format";
+import { filledAttributes, readAttributes } from "@/lib/catalog";
 import { getProductById } from "@/functions/store.functions";
 
 const productQueryOptions = (id: string) =>
@@ -44,7 +45,7 @@ export const Route = createFileRoute("/perfumes/$id")({
 function ProductDetailPage() {
   const { id } = Route.useParams();
   const { data } = useSuspenseQuery(productQueryOptions(id));
-  const { settings, product } = data;
+  const { settings, product, category } = data;
   const { addItem, setDrawerOpen } = useCart();
 
   const variants = product?.product_variants ?? [];
@@ -68,6 +69,15 @@ function ProductDetailPage() {
   const selectedVariant = variants.find((v) => v.id === selectedVariantId) ?? variants[0];
   const stockInfo = getStockStatus(selectedVariant?.stock_quantity ?? 0);
   const symbol = settings.currency_symbol;
+  const specs = filledAttributes(category?.category_attributes ?? [], readAttributes(product.attributes));
+  const visibleSpecs = specs.length
+    ? specs
+    : [
+        product.top_notes ? { label: "Top Notes", value: product.top_notes } : null,
+        product.heart_notes ? { label: "Heart Notes", value: product.heart_notes } : null,
+        product.base_notes ? { label: "Base Notes", value: product.base_notes } : null,
+      ].filter((item): item is { label: string; value: string } => Boolean(item));
+  const variantLabel = category?.variant_label ?? "Option";
 
   function handleAddToCart() {
     if (!product || !selectedVariant || selectedVariant.stock_quantity <= 0) return;
@@ -106,11 +116,13 @@ function ProductDetailPage() {
           {/* Gallery */}
           <div className="space-y-3 lg:col-span-6">
             <div className="aspect-[3/4] overflow-hidden rounded-sm bg-surface">
-              <img
-                src={activeImage || product.image_url}
-                alt={`${product.brand} ${product.name}`}
-                className="h-full w-full object-cover"
-              />
+              {(activeImage || product.image_url) && (
+                <img
+                  src={activeImage || product.image_url}
+                  alt={`${product.brand} ${product.name}`}
+                  className="h-full w-full object-cover"
+                />
+              )}
             </div>
             {gallery.length > 1 && (
               <div className="flex gap-3 overflow-x-auto pb-1">
@@ -136,9 +148,7 @@ function ProductDetailPage() {
               <div className="flex flex-wrap items-center gap-2 text-xs tracking-[0.18em] text-muted-foreground uppercase">
                 <span>{product.brand}</span>
                 <span>·</span>
-                <span>{product.concentration}</span>
-                <span>·</span>
-                <span>{product.category}</span>
+                <span>{category?.name ?? product.category}</span>
               </div>
               <h1 className="font-display text-4xl font-normal text-foreground sm:text-5xl">
                 {product.name}
@@ -150,12 +160,15 @@ function ProductDetailPage() {
               )}
             </div>
 
-            {/* Size selector */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium tracking-[0.14em] text-muted-foreground uppercase">
-                  Select Size
-                </span>
+                {variants.length > 1 ? (
+                  <span className="text-xs font-medium tracking-[0.14em] text-muted-foreground uppercase">
+                    Select {variantLabel}
+                  </span>
+                ) : (
+                  <span />
+                )}
                 <span
                   className={`text-xs font-medium ${
                     stockInfo.state === "out_of_stock"
@@ -168,33 +181,35 @@ function ProductDetailPage() {
                   {stockInfo.label}
                 </span>
               </div>
-              <div className="flex flex-wrap gap-2.5">
-                {variants.map((variant) => {
-                  const active = variant.id === selectedVariant?.id;
-                  const unavailable = variant.stock_quantity <= 0;
-                  return (
-                    <button
-                      key={variant.id}
-                      type="button"
-                      onClick={() => setSelectedVariantId(variant.id)}
-                      className={`min-w-24 rounded-md border px-4 py-2.5 text-left transition-colors ${
-                        active
-                          ? "border-foreground bg-primary text-primary-foreground"
-                          : "border-border bg-card text-foreground hover:border-foreground/50"
-                      } ${unavailable ? "opacity-55" : ""}`}
-                    >
-                      <span className="block text-sm font-medium">{variant.size_label}</span>
-                      <span
-                        className={`block text-xs ${
-                          active ? "text-primary-foreground/80" : "text-muted-foreground"
-                        }`}
+              {variants.length > 1 && (
+                <div className="flex flex-wrap gap-2.5">
+                  {variants.map((variant) => {
+                    const active = variant.id === selectedVariant?.id;
+                    const unavailable = variant.stock_quantity <= 0;
+                    return (
+                      <button
+                        key={variant.id}
+                        type="button"
+                        onClick={() => setSelectedVariantId(variant.id)}
+                        className={`min-w-24 rounded-md border px-4 py-2.5 text-left transition-colors ${
+                          active
+                            ? "border-foreground bg-primary text-primary-foreground"
+                            : "border-border bg-card text-foreground hover:border-foreground/50"
+                        } ${unavailable ? "opacity-55" : ""}`}
                       >
-                        {formatMoney(Number(variant.price), symbol)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+                        <span className="block text-sm font-medium">{variant.size_label}</span>
+                        <span
+                          className={`block text-xs ${
+                            active ? "text-primary-foreground/80" : "text-muted-foreground"
+                          }`}
+                        >
+                          {formatMoney(Number(variant.price), symbol)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <Button
@@ -211,36 +226,19 @@ function ProductDetailPage() {
               <p className="text-sm leading-relaxed text-foreground/85">{product.description}</p>
             )}
 
-            {/* Scent Notes Pyramid */}
-            <div className="space-y-3 border-t border-border pt-6">
-              <h2 className="font-display text-2xl font-normal text-foreground">Scent Pyramid</h2>
-              <dl className="divide-y divide-border/70 text-sm">
-                {product.top_notes && (
-                  <div className="grid grid-cols-3 py-2.5">
-                    <dt className="text-xs tracking-[0.14em] text-muted-foreground uppercase">
-                      Top Notes
-                    </dt>
-                    <dd className="col-span-2 text-foreground">{product.top_notes}</dd>
-                  </div>
-                )}
-                {product.heart_notes && (
-                  <div className="grid grid-cols-3 py-2.5">
-                    <dt className="text-xs tracking-[0.14em] text-muted-foreground uppercase">
-                      Heart Notes
-                    </dt>
-                    <dd className="col-span-2 text-foreground">{product.heart_notes}</dd>
-                  </div>
-                )}
-                {product.base_notes && (
-                  <div className="grid grid-cols-3 py-2.5">
-                    <dt className="text-xs tracking-[0.14em] text-muted-foreground uppercase">
-                      Base Notes
-                    </dt>
-                    <dd className="col-span-2 text-foreground">{product.base_notes}</dd>
-                  </div>
-                )}
-              </dl>
-            </div>
+            {visibleSpecs.length > 0 && (
+              <div className="space-y-3 border-t border-border pt-6">
+                <h2 className="font-display text-2xl font-normal text-foreground">Details</h2>
+                <dl className="divide-y divide-border/70 text-sm">
+                  {visibleSpecs.map((spec) => (
+                    <div key={spec.label} className="grid grid-cols-3 py-2.5">
+                      <dt className="text-xs tracking-[0.14em] text-muted-foreground uppercase">{spec.label}</dt>
+                      <dd className="col-span-2 text-foreground">{spec.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+            )}
           </div>
         </div>
       </main>

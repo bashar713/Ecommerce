@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildWhatsAppUrl,
   calculateDeliveryFee,
+  formatCount,
   formatMoney,
   getStockStatus,
   normalizePhone,
@@ -12,6 +13,12 @@ describe("Rasha store business rules", () => {
   it("formats Israeli Shekel prices cleanly", () => {
     expect(formatMoney(320, "₪")).toBe("₪320");
     expect(formatMoney(25.5, "₪")).toBe("₪25.50");
+    expect(formatMoney(1350, "₪")).toBe("₪1,350");
+    expect(formatMoney(1234.5, "₪")).toBe("₪1,234.50");
+    expect(formatMoney(1000000, "₪")).toBe("₪1,000,000");
+    expect(formatCount(999)).toBe("999");
+    expect(formatCount(1000)).toBe("1,000");
+    expect(formatCount(25000)).toBe("25,000");
   });
 
   it("applies flat delivery fee below threshold and complimentary delivery at/above ₪350", () => {

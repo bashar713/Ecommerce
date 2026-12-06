@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { createClient } from "@supabase/supabase-js";
 
 const MIME_BY_EXT: Record<string, string> = {
   png: "image/png",
@@ -18,10 +19,32 @@ export const Route = createFileRoute("/api/public/images/$")({
           return new Response("Not found", { status: 404 });
         }
 
-        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const { data, error } = await supabaseAdmin.storage
-          .from("product-images")
-          .download(rawPath);
+        const url = process.env["SUPABASE_URL"];
+        const key = process.env["SUPABASE_PUBLISHABLE_KEY"];
+        if (!url || !key) {
+          return new Response("Not found", { status: 404 });
+        }
+
+        const storage = createClient(url, key, {
+          auth: { storage: undefined, persistSession: false, autoRefreshToken: false },
+          global: {
+            fetch: (input, init) => {
+              const headers = new Headers(
+                typeof Request !== "undefined" && input instanceof Request ? input.headers : undefined,
+              );
+              if (init?.headers) {
+                new Headers(init.headers).forEach((value, name) => headers.set(name, value));
+              }
+              if (key.startsWith("sb_") && headers.get("Authorization") === `Bearer ${key}`) {
+                headers.delete("Authorization");
+              }
+              headers.set("apikey", key);
+              return fetch(input, { ...init, headers });
+            },
+          },
+        });
+
+        const { data, error } = await storage.storage.from("product-images").download(rawPath);
 
         if (error || !data) {
           return new Response("Not found", { status: 404 });
